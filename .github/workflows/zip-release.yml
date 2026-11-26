@@ -1,0 +1,46 @@
+# The website links /releases/latest/download/ChaseCrimeTweaks.zip, so every
+# release has to carry a .zip or that link 404s while the site keeps pointing
+# at it. This zips whatever .exe assets a published release has.
+#
+# The .exe assets are left untouched - the in-app auto-updater fetches them by
+# exact filename (see Config.cs UpdateAssetName), so removing them breaks
+# updates for everyone already running the app.
+name: Attach zipped builds
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to (re)zip
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve tag
+        id: tag
+        run: echo "value=${{ github.event.release.tag_name || inputs.tag }}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the release EXEs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "${{ steps.tag.outputs.value }}" --repo "$GITHUB_REPOSITORY" --pattern '*.exe' --dir .
+
+      - name: Zip each EXE
+        run: |
+          shopt -s nullglob
+          for f in *.exe; do
+            zip -9 "${f%.exe}.zip" "$f"
+          done
+          ls -l *.zip
+
+      - name: Attach the zips to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ steps.tag.outputs.value }}" *.zip --repo "$GITHUB_REPOSITORY" --clobber
